@@ -120,6 +120,10 @@ final class WireGuardServer {
 
     static let shared = WireGuardServer()
 
+    /// Background refreshes under way. They play no audio and aren't
+    /// `Engine.isRunning`, but need the tunnel until they end.
+    @MainActor var backgroundRefreshes = 0
+
     enum State: Int32 {
         case stopped = 0
         case answering = 1
@@ -196,7 +200,8 @@ final class WireGuardServer {
     @MainActor
     func update() {
         if UIApplication.shared.applicationState != .background
-            || Engine.shared.isRunning || KeepAlive.isHolding {
+            || Engine.shared.isRunning || KeepAlive.isHolding
+            || backgroundRefreshes > 0 {
             start()
             return
         }

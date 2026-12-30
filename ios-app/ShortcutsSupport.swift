@@ -238,6 +238,13 @@ enum Shortcuts {
         bundleIDs: Set<String>?
     ) async throws -> SideloadedAppsManager.RefreshOutcome {
         try await run(action) {
+            // Keeps the Loopback server answering while in the background.
+            WireGuardServer.shared.backgroundRefreshes += 1
+            defer {
+                WireGuardServer.shared.backgroundRefreshes -= 1
+                WireGuardServer.shared.update()
+            }
+
             try await ensureTunnelSilently()
 
             return try await answeringSignInSilently {

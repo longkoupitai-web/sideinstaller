@@ -201,14 +201,18 @@ private extension RefreshAllAppsIntent {
     @MainActor
     func performLongRunningRefresh() async throws -> SideloadedAppsManager.RefreshOutcome {
         try await performBackgroundTask {
-            self.progress.totalUnitCount = 1
+            self.progress.totalUnitCount = 1000
             self.progress.completedUnitCount = 0
             self.progress.localizedDescription = L("Refreshing apps")
 
             let reporter = Task { @MainActor in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(10))
+                    try? await Task.sleep(for: .seconds(3))
                     guard !Task.isCancelled else { break }
+                    // iOS can end a long-running action whose progress
+                    // doesn't move.
+                    self.progress.completedUnitCount =
+                        min(self.progress.completedUnitCount + 5, 950)
                     self.progress.localizedAdditionalDescription =
                         SideloadedAppsManager.shared.refreshStatus ?? L("Working in background")
                 }
@@ -220,7 +224,7 @@ private extension RefreshAllAppsIntent {
                 bundleIDs: nil
             )
 
-            self.progress.completedUnitCount = 1
+            self.progress.completedUnitCount = 1000
             self.progress.localizedAdditionalDescription = L("Finished")
             return outcome
         } onCancel: { _ in
@@ -238,14 +242,18 @@ private extension RefreshAppIntent {
         bundleID: String
     ) async throws -> SideloadedAppsManager.RefreshOutcome {
         try await performBackgroundTask {
-            self.progress.totalUnitCount = 1
+            self.progress.totalUnitCount = 1000
             self.progress.completedUnitCount = 0
             self.progress.localizedDescription = L("Refreshing app")
 
             let reporter = Task { @MainActor in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(10))
+                    try? await Task.sleep(for: .seconds(3))
                     guard !Task.isCancelled else { break }
+                    // iOS can end a long-running action whose progress
+                    // doesn't move.
+                    self.progress.completedUnitCount =
+                        min(self.progress.completedUnitCount + 5, 950)
                     self.progress.localizedAdditionalDescription =
                         SideloadedAppsManager.shared.refreshStatus ?? L("Working in background")
                 }
@@ -257,7 +265,7 @@ private extension RefreshAppIntent {
                 bundleIDs: [bundleID]
             )
 
-            self.progress.completedUnitCount = 1
+            self.progress.completedUnitCount = 1000
             self.progress.localizedAdditionalDescription = L("Finished")
             return outcome
         } onCancel: { _ in

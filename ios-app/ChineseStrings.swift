@@ -2028,4 +2028,19 @@ let chineseStrings: [String: String] = [
     "Beta builds": "测试版构建",
     "Builds from before a release. They may be unstable.": "正式发布前的构建，可能不稳定。",
     "Screenshots": "截屏",
+
+    // MARK: - Background refresh
+
+    "Refreshing apps":
+        "正在续签应用",
+    "Refreshing app":
+        "正在续签应用",
+    "Working in background":
+        "正在后台运行",
+    "Finished":
+        "已完成",
+    "Background refresh cannot enter an Apple two-factor code. Open SideInstaller, complete Apple sign-in, then run the shortcut again.":
+        "后台续签无法输入 Apple 双重认证验证码。请打开 SideInstaller 完成 Apple 登录，然后重新运行快捷指令。",
+    "Background refresh cannot choose an Apple developer team. Open SideInstaller, choose the team, then run the shortcut again.":
+        "后台续签无法选择 Apple 开发者团队。请打开 SideInstaller 选择团队，然后重新运行快捷指令。",
 ]
