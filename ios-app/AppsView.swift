@@ -607,75 +607,72 @@ final class SideloadedAppsManager: ObservableObject {
         let task = Task { () -> RefreshOutcome in
             let refreshWork: () async -> RefreshOutcome = {
                 defer {
-                    isRefreshing = false
-                    refreshStatus = nil
-                    refreshTask = nil
+                    self.isRefreshing = false
+                    self.refreshStatus = nil
+                    self.refreshTask = nil
                 }
                 do {
-                    try await engine.prepareRefresh(quietly: quietly)
+                    try await self.engine.prepareRefresh(quietly: quietly)
                 } catch is CancellationError {
-                    engine.log("Refresh all: stopped before it began.")
-                    jobs = []
+                    self.engine.log("Refresh all: stopped before it began.")
+                    self.jobs = []
                     return RefreshOutcome(failure: L("Nothing was refreshed."))
                 } catch {
                     let message = Self.text(for: error)
-                    if showsFailure { lastError = message }
-                    engine.log("⛔️ Refresh all: \(message)")
-                    jobs = []
+                    if showsFailure { self.lastError = message }
+                    self.engine.log("⛔️ Refresh all: \(message)")
+                    self.jobs = []
                     return RefreshOutcome(failure: message)
                 }
 
                 var refreshed = 0
-                for index in jobs.indices {
-                    // Cancellation is checked between apps; signing and installing
-                    // can't be interrupted midway.
+                for index in self.jobs.indices {
                     if Task.isCancelled { break }
-                    let job = jobs[index]
-                    // Skip apps signed by a different team: the new bundle ID would
-                    // install a second copy instead of replacing the app.
-                    if let team = engine.refreshTeamID, let installed = job.teamID, installed != team {
-                        jobs[index].state = .failed(
+                    let job = self.jobs[index]
+                    if let team = self.engine.refreshTeamID,
+                       let installed = job.teamID, installed != team {
+                        self.jobs[index].state = .failed(
                             L("Signed by team %@, not the one you're signed in as — refreshing it here would install a second copy.", installed))
                         continue
                     }
-                    jobs[index].state = .working
-                    refreshStatus = L("Refreshing %@", job.name)
+                    self.jobs[index].state = .working
+                    self.refreshStatus = L("Refreshing %@", job.name)
                     do {
-                        try await engine.refreshInstalledApp(
+                        try await self.engine.refreshInstalledApp(
                             named: job.name, bundleID: job.bundleID, ipaPath: job.ipa?.path,
-                            installed: entries.first { $0.app.bundleID == job.bundleID })
-                        jobs[index].state = .done
+                            installed: self.entries.first { $0.app.bundleID == job.bundleID })
+                        self.jobs[index].state = .done
                         refreshed += 1
                     } catch {
                         let message = Self.text(for: error)
-                        jobs[index].state = .failed(message)
-                        engine.log("⛔️ Refresh \(job.name): \(message)")
+                        self.jobs[index].state = .failed(message)
+                        self.engine.log("⛔️ Refresh \(job.name): \(message)")
                     }
                 }
 
-                refreshSummary = jobs.count == 1
-                    ? (refreshed == 1 ? Self.refreshedNotice(withCertificate: engine.signsWithImportedCertificate)
+                self.refreshSummary = self.jobs.count == 1
+                    ? (refreshed == 1 ? Self.refreshedNotice(withCertificate: self.engine.signsWithImportedCertificate)
                                       : L("Nothing was refreshed."))
-                    : L("Refreshed %d of %d apps.", refreshed, jobs.count)
-                engine.log("Refresh all finished: \(refreshed)/\(jobs.count) refreshed.")
-                let outcome = RefreshOutcome(jobs: jobs)
+                    : L("Refreshed %d of %d apps.", refreshed, self.jobs.count)
+                self.engine.log("Refresh all finished: \(refreshed)/\(self.jobs.count) refreshed.")
+                let outcome = RefreshOutcome(jobs: self.jobs)
 
                 if refreshed > 0 {
-                    isRefreshing = false
+                    self.isRefreshing = false
 
                     if quietly {
-                        isWorking = true
-                        defer { isWorking = false }
+                        self.isWorking = true
+                        defer { self.isWorking = false }
 
                         do {
-                            try await performLoad(quietly: true)
+                            try await self.performLoad(quietly: true)
                         } catch {
-                            engine.log(
+                            self.engine.log(
                                 "Refresh all: refreshed apps, but couldn't reload the device list: \(Self.text(for: error))"
                             )
                         }
                     } else {
-                        load(quiet: true)
+                        self.load(quiet: true)
                     }
                 }
 
