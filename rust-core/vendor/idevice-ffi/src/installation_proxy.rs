@@ -1,6 +1,6 @@
 // Jackson Coxson
 
-use std::{ffi::c_void, ptr::null_mut};
+use std::{ffi::c_void, ptr::null_mut, time::Duration};
 
 use idevice::{
     IdeviceError, IdeviceService, RsdService, installation_proxy::InstallationProxyClient,
@@ -76,9 +76,18 @@ pub unsafe extern "C" fn installation_proxy_connect_rsd(
         return ffi_err!(IdeviceError::FfiInvalidArg);
     }
     let res: Result<InstallationProxyClient, IdeviceError> = run_sync_local(async move {
-        let provider_ref = unsafe { &mut (*provider).0 };
-        let handshake_ref = unsafe { &mut (*handshake).0 };
-        InstallationProxyClient::connect_rsd(provider_ref, handshake_ref).await
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let provider_ref = unsafe { &mut (*provider).0 };
+            let handshake_ref = unsafe { &mut (*handshake).0 };
+            InstallationProxyClient::connect_rsd(provider_ref, handshake_ref).await
+        })
+        .await
+        .map_err(|_| {
+            IdeviceError::Socket(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Installation Proxy connection timed out after 30 seconds",
+            ))
+        })?
     });
 
     match res {
@@ -177,7 +186,18 @@ pub unsafe extern "C" fn installation_proxy_get_apps(
     };
 
     let res: Result<Vec<plist_t>, IdeviceError> = run_sync_local(async {
-        client.0.get_apps(app_type, bundle_ids).await.map(|apps| {
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            client.0.get_apps(app_type, bundle_ids),
+        )
+        .await
+        .map_err(|_| {
+            IdeviceError::Socket(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Installed apps lookup timed out after 30 seconds",
+            ))
+        })?
+        .map(|apps| {
             apps.into_values()
                 .map(|v| PlistWrapper::new_node(v).into_ptr())
                 .collect()

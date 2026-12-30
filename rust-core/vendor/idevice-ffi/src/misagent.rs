@@ -2,7 +2,7 @@
 //!
 //! Provides C-compatible bindings for interacting with the misagent service on iOS devices.
 
-use std::ptr::null_mut;
+use std::{ptr::null_mut, time::Duration};
 
 use idevice::{
     IdeviceError, IdeviceService, RsdService, misagent::MisagentClient, provider::IdeviceProvider,
@@ -76,9 +76,18 @@ pub unsafe extern "C" fn misagent_connect_rsd(
         return ffi_err!(IdeviceError::FfiInvalidArg);
     }
     let res: Result<MisagentClient, IdeviceError> = run_sync_local(async move {
-        let provider_ref = unsafe { &mut (*provider).0 };
-        let handshake_ref = unsafe { &mut (*handshake).0 };
-        MisagentClient::connect_rsd(provider_ref, handshake_ref).await
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let provider_ref = unsafe { &mut (*provider).0 };
+            let handshake_ref = unsafe { &mut (*handshake).0 };
+            MisagentClient::connect_rsd(provider_ref, handshake_ref).await
+        })
+        .await
+        .map_err(|_| {
+            IdeviceError::Socket(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Misagent connection timed out after 30 seconds",
+            ))
+        })?
     });
 
     match res {
@@ -186,8 +195,19 @@ pub unsafe extern "C" fn misagent_copy_all(
         return ffi_err!(IdeviceError::FfiInvalidArg);
     }
 
-    let res: Result<Vec<Vec<u8>>, IdeviceError> =
-        run_sync_local(async { unsafe { &mut *client }.0.copy_all().await });
+    let res: Result<Vec<Vec<u8>>, IdeviceError> = run_sync_local(async {
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            unsafe { &mut *client }.0.copy_all(),
+        )
+        .await
+        .map_err(|_| {
+            IdeviceError::Socket(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Provisioning profiles lookup timed out after 30 seconds",
+            ))
+        })?
+    });
 
     match res {
         Ok(profiles) => {
