@@ -126,32 +126,43 @@ struct GetSideloadedAppsIntent: AppIntent, ForegroundContinuableIntent {
     }
 }
 
-struct RefreshAllAppsIntent: AppIntent, ForegroundContinuableIntent {
+struct RefreshAllAppsIntent: AppIntent {
     static let title: LocalizedStringResource = "Refresh All Apps"
     static let description = IntentDescription(
-        "Renews every sideloaded app SideInstaller installed, or has the IPA of, with your Apple ID, so its seven days start over, as Refresh all does. The apps keep their data. Needs Wi-Fi, with Loopback on unless your pairing file connects without it.",
+        "Renews every sideloaded app SideInstaller installed, or has the IPA of, with your Apple ID, so its seven days start over, as Refresh all does. The apps keep their data. Needs an already working device connection.",
         categoryName: "Sideloaded Apps",
         searchKeywords: ["refresh", "resign", "renew", "expire", "seven days"])
 
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .background }
+
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let outcome = try await Shortcuts.run("Refresh All Apps") {
-            try await Shortcuts.ensureTunnel(for: self)
-            return try await Shortcuts.answeringSignIn(for: self) {
-                try await SideloadedAppsManager.shared.refreshForShortcut()
-            }
+        let outcome: SideloadedAppsManager.RefreshOutcome
+
+        if #available(iOS 27.0, *) {
+            outcome = try await performLongRunningRefresh()
+        } else {
+            outcome = try await Shortcuts.refreshSilently(
+                action: "Refresh All Apps",
+                bundleIDs: nil
+            )
         }
+
         let report = try Shortcuts.report(outcome)
         return .result(value: report, dialog: Shortcuts.dialog(report))
     }
 }
 
-struct RefreshAppIntent: AppIntent, ForegroundContinuableIntent {
+struct RefreshAppIntent: AppIntent {
     static let title: LocalizedStringResource = "Refresh App"
     static let description = IntentDescription(
-        "Renews one sideloaded app with your Apple ID, so its seven days start over. For an app something else installed, SideInstaller needs its IPA. Needs Wi-Fi, with Loopback on unless your pairing file connects without it.",
+        "Renews one sideloaded app with your Apple ID, so its seven days start over. For an app something else installed, SideInstaller needs its IPA. Needs an already working device connection.",
         categoryName: "Sideloaded Apps",
         searchKeywords: ["refresh", "resign", "renew", "expire"])
+
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .background }
 
     @Parameter(title: "App", requestValueDialog: "Which app?")
     var app: SideloadedAppEntity
@@ -163,14 +174,97 @@ struct RefreshAppIntent: AppIntent, ForegroundContinuableIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let bundleID = app.id
-        let outcome = try await Shortcuts.run("Refresh App") {
-            try await Shortcuts.ensureTunnel(for: self)
-            return try await Shortcuts.answeringSignIn(for: self) {
-                try await SideloadedAppsManager.shared.refreshForShortcut([bundleID])
-            }
+        let outcome: SideloadedAppsManager.RefreshOutcome
+
+        if #available(iOS 27.0, *) {
+            outcome = try await performLongRunningRefresh(bundleID: bundleID)
+        } else {
+            outcome = try await Shortcuts.refreshSilently(
+                action: "Refresh App",
+                bundleIDs: [bundleID]
+            )
         }
+
         let report = try Shortcuts.report(outcome)
         return .result(value: report, dialog: Shortcuts.dialog(report))
+    }
+}
+
+@available(iOS 27.0, *)
+extension RefreshAllAppsIntent: LongRunningIntent, CancellableIntent {}
+
+@available(iOS 27.0, *)
+extension RefreshAppIntent: LongRunningIntent, CancellableIntent {}
+
+@available(iOS 27.0, *)
+private extension RefreshAllAppsIntent {
+    @MainActor
+    func performLongRunningRefresh() async throws -> SideloadedAppsManager.RefreshOutcome {
+        try await performBackgroundTask {
+            self.progress.totalUnitCount = 1
+            self.progress.completedUnitCount = 0
+            self.progress.localizedDescription = L("Refreshing apps")
+
+            let reporter = Task { @MainActor in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled else { break }
+                    self.progress.localizedAdditionalDescription =
+                        SideloadedAppsManager.shared.refreshStatus ?? L("Working in background")
+                }
+            }
+            defer { reporter.cancel() }
+
+            let outcome = try await Shortcuts.refreshSilently(
+                action: "Refresh All Apps",
+                bundleIDs: nil
+            )
+
+            self.progress.completedUnitCount = 1
+            self.progress.localizedAdditionalDescription = L("Finished")
+            return outcome
+        } onCancel: { _ in
+            Task { @MainActor in
+                SideloadedAppsManager.shared.cancelRefresh()
+            }
+        }
+    }
+}
+
+@available(iOS 27.0, *)
+private extension RefreshAppIntent {
+    @MainActor
+    func performLongRunningRefresh(
+        bundleID: String
+    ) async throws -> SideloadedAppsManager.RefreshOutcome {
+        try await performBackgroundTask {
+            self.progress.totalUnitCount = 1
+            self.progress.completedUnitCount = 0
+            self.progress.localizedDescription = L("Refreshing app")
+
+            let reporter = Task { @MainActor in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled else { break }
+                    self.progress.localizedAdditionalDescription =
+                        SideloadedAppsManager.shared.refreshStatus ?? L("Working in background")
+                }
+            }
+            defer { reporter.cancel() }
+
+            let outcome = try await Shortcuts.refreshSilently(
+                action: "Refresh App",
+                bundleIDs: [bundleID]
+            )
+
+            self.progress.completedUnitCount = 1
+            self.progress.localizedAdditionalDescription = L("Finished")
+            return outcome
+        } onCancel: { _ in
+            Task { @MainActor in
+                SideloadedAppsManager.shared.cancelRefresh()
+            }
+        }
     }
 }
 

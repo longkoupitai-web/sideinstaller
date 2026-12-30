@@ -107,6 +107,37 @@ enum Shortcuts {
             Shortcuts.dialog(L("LocalDevVPN isn't connected. Continue in SideInstaller to connect it.")))
     }
 
+    /// Only accepts a connection that is already usable.
+    /// Never starts LocalDevVPN or requests foreground execution.
+    static func ensureTunnelSilently() async throws {
+        let engine = Engine.shared
+        await engine.settleNetworkStatus()
+
+        guard engine.readsDeviceQuietly else {
+            throw ShortcutError(engine.connectionAdvice)
+        }
+
+        if !engine.directConnectionAvailable {
+            guard engine.deviceIPIsUsable() else {
+                throw ShortcutError(
+                    Loopback.notOnMessage(
+                        deviceIP: engine.deviceHost,
+                        opensDirectly: engine.pairingOpensDirectly
+                    )
+                )
+            }
+
+            if await engine.wireGuardProblem() != nil {
+                throw ShortcutError(
+                    Loopback.notOnMessage(
+                        deviceIP: engine.deviceHost,
+                        opensDirectly: engine.pairingOpensDirectly
+                    )
+                )
+            }
+        }
+    }
+
     /// On mobile data alone a new tunnel needs Mobile Data Mode, which asks
     /// and has Airplane Mode turned on in SideInstaller: from the background,
     /// the action asks to come forward first. A tunnel Mobile Data Mode kept
@@ -150,6 +181,71 @@ enum Shortcuts {
             try await run.value
         } onCancel: {
             run.cancel()
+        }
+    }
+
+    /// Runs Apple sign-in without ever asking to show SideInstaller.
+    /// If Apple requires human input, cancel the request and return a clear error.
+    static func answeringSignInSilently<T>(
+        _ work: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
+        let engine = Engine.shared
+        var blockedReason: String?
+
+        let run = Task { @MainActor in
+            try await work()
+        }
+
+        let watcher = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+
+                if let phase = engine.twoFactor, phase.isAsking {
+                    blockedReason = L("Background refresh cannot enter an Apple two-factor code. Open SideInstaller, complete Apple sign-in, then run the shortcut again.")
+                    engine.cancelTwoFactor(phase)
+                    run.cancel()
+                    return
+                }
+
+                if let question = engine.teamQuestion {
+                    blockedReason = L("Background refresh cannot choose an Apple developer team. Open SideInstaller, choose the team, then run the shortcut again.")
+                    engine.cancelTeamQuestion(question)
+                    run.cancel()
+                    return
+                }
+            }
+        }
+
+        defer { watcher.cancel() }
+
+        do {
+            return try await withTaskCancellationHandler {
+                try await run.value
+            } onCancel: {
+                run.cancel()
+            }
+        } catch {
+            if let blockedReason {
+                throw ShortcutError(blockedReason)
+            }
+            throw error
+        }
+    }
+
+    /// Background-only refresh entry point.
+    static func refreshSilently(
+        action: String,
+        bundleIDs: Set<String>?
+    ) async throws -> SideloadedAppsManager.RefreshOutcome {
+        try await run(action) {
+            try await ensureTunnelSilently()
+
+            return try await answeringSignInSilently {
+                try await SideloadedAppsManager.shared.refreshForShortcut(
+                    bundleIDs,
+                    quietly: true
+                )
+            }
         }
     }
 

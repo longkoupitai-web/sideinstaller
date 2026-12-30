@@ -493,8 +493,10 @@ final class SideloadedAppsManager: ObservableObject {
 
     /// Reads the device's apps and profiles and matches them. The caller holds
     /// `isWorking`.
-    private func performLoad() async throws {
-        let inventory = try await engine.sideloadedAppInventory()
+    private func performLoad(quietly: Bool = false) async throws {
+        let inventory = try await engine.sideloadedAppInventory(
+            quietly: quietly
+        )
         let apps = inventory.apps.compactMap(SideloadedApp.init(plist:))
         // TestFlight apps' profiles would otherwise show as unused.
         let profiles = inventory.profiles.compactMap(ProvisioningProfile.init(data:))
@@ -590,7 +592,11 @@ final class SideloadedAppsManager: ObservableObject {
     /// SideInstaller's own copy last (`ownCopyLast`). A run that can't start
     /// says why in a popup when `showsFailure` is set.
     @discardableResult
-    private func startRefresh(_ selected: [RefreshJob], showsFailure: Bool) -> Task<RefreshOutcome, Never> {
+    private func startRefresh(
+        _ selected: [RefreshJob],
+        showsFailure: Bool,
+        quietly: Bool = false
+    ) -> Task<RefreshOutcome, Never> {
         jobs = Self.ownCopyLast(selected, own: Bundle.main.bundleIdentifier)
         isRefreshing = true
         lastError = nil
@@ -599,16 +605,14 @@ final class SideloadedAppsManager: ObservableObject {
         engine.log("=== Refresh all: \(jobs.count) app(s) ===")
 
         let task = Task { () -> RefreshOutcome in
-            // The whole refresh is one action for Mobile Data Mode, which
-            // keeps the tunnel it opens for every app.
-            await MobileDataMode.shared.run(.refresh) { () -> RefreshOutcome in
+            let refreshWork: () async -> RefreshOutcome = {
                 defer {
                     isRefreshing = false
                     refreshStatus = nil
                     refreshTask = nil
                 }
                 do {
-                    try await engine.prepareRefresh()
+                    try await engine.prepareRefresh(quietly: quietly)
                 } catch is CancellationError {
                     engine.log("Refresh all: stopped before it began.")
                     jobs = []
@@ -655,12 +659,37 @@ final class SideloadedAppsManager: ObservableObject {
                     : L("Refreshed %d of %d apps.", refreshed, jobs.count)
                 engine.log("Refresh all finished: \(refreshed)/\(jobs.count) refreshed.")
                 let outcome = RefreshOutcome(jobs: jobs)
-                // Read the device again, so the days on screen are the new ones.
+
                 if refreshed > 0 {
-                    isRefreshing = false        // `load` won't run while a refresh holds the link
-                    load(quiet: true)
+                    isRefreshing = false
+
+                    if quietly {
+                        isWorking = true
+                        defer { isWorking = false }
+
+                        do {
+                            try await performLoad(quietly: true)
+                        } catch {
+                            engine.log(
+                                "Refresh all: refreshed apps, but couldn't reload the device list: \(Self.text(for: error))"
+                            )
+                        }
+                    } else {
+                        load(quiet: true)
+                    }
                 }
+
                 return outcome
+            }
+
+            if quietly {
+                return await MobileDataMode.quietly {
+                    await refreshWork()
+                }
+            } else {
+                return await MobileDataMode.shared.run(.refresh) {
+                    await refreshWork()
+                }
             }
         }
         refreshTask = task
@@ -671,19 +700,31 @@ final class SideloadedAppsManager: ObservableObject {
 
     /// Reads the device afresh for a Shortcuts action, once the page's own
     /// load or refresh is done.
-    func loadForShortcut() async throws {
+    func loadForShortcut(quietly: Bool = false) async throws {
         try await waitUntilIdle()
         isWorking = true
         defer { isWorking = false }
         lastError = nil
-        try await MobileDataMode.shared.run(.apps) { try await performLoad() }
+
+        if quietly {
+            try await MobileDataMode.quietly {
+                try await performLoad(quietly: true)
+            }
+        } else {
+            try await MobileDataMode.shared.run(.apps) {
+                try await performLoad()
+            }
+        }
     }
 
     /// Reads the device afresh, then refreshes the refreshable apps whose
     /// bundle ids are in `bundleIDs`, or all of them when it's nil, as Refresh
     /// all does. Returns once the last one is done.
-    func refreshForShortcut(_ bundleIDs: Set<String>? = nil) async throws -> RefreshOutcome {
-        try await loadForShortcut()
+    func refreshForShortcut(
+        _ bundleIDs: Set<String>? = nil,
+        quietly: Bool = false
+    ) async throws -> RefreshOutcome {
+        try await loadForShortcut(quietly: quietly)
         guard !engine.isRunning else {
             throw EngineError.message(L("An install is already running. Wait for it to finish, then refresh."))
         }
@@ -701,13 +742,21 @@ final class SideloadedAppsManager: ObservableObject {
         }
         // A load from the page may have started meanwhile.
         try await waitUntilIdle()
-        // Signing in, signing and installing each app outlast the time iOS
-        // gives an action in the background.
-        keepAlive.startAudio()
-        defer { keepAlive.stopAudio() }
-        let run = startRefresh(selected, showsFailure: false)
-        // Stopping the shortcut stops the run after the app being refreshed,
-        // as the page's Stop does.
+        if !quietly {
+            keepAlive.startAudio()
+        }
+        defer {
+            if !quietly {
+                keepAlive.stopAudio()
+            }
+        }
+
+        let run = startRefresh(
+            selected,
+            showsFailure: false,
+            quietly: quietly
+        )
+
         let outcome = await withTaskCancellationHandler {
             await run.value
         } onCancel: {

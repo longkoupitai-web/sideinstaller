@@ -4803,8 +4803,21 @@ final class Engine {
     /// Bring up the device link for a standalone pairing operation, always with
     /// a fresh tunnel: `isConnected` still reads true after iOS tears one down.
     @MainActor
-    private func ensurePairingConnection() async throws {
-        try await ensureReachable()
+    private func ensurePairingConnection(quietly: Bool = false) async throws {
+        if quietly {
+            await settleNetworkStatus()
+            guard directConnectionAvailable || readsDeviceQuietly else {
+                throw EngineError.message(connectionAdvice)
+            }
+            if !directConnectionAvailable {
+                guard await loopbackWorks() else {
+                    throw EngineError.message(connectionAdvice)
+                }
+            }
+        } else {
+            try await ensureReachable()
+        }
+
         let path = pairingFilePath ?? PairingController.pairingFilePath()
         guard fileExistsNonEmpty(path) else {
             throw EngineError.message(canSelfPair
@@ -4812,7 +4825,9 @@ final class Engine {
                 : L("No pairing file yet — tap “Import pairing file” first."))
         }
         pairingFilePath = path
-        let device = try await openDeviceLink { ip in try self.performConnect(ip: ip, pairingPath: path) }
+        let device = try await openDeviceLink { ip in
+            try self.performConnect(ip: ip, pairingPath: path)
+        }
         deviceSummary = device.summary
         deviceUDID = device.udid
         deviceName = device.name
@@ -4987,10 +5002,16 @@ final class Engine {
     /// Installed apps and all provisioning profiles on the device, fetched
     /// together so the caller can match each app to its profile.
     @MainActor
-    func sideloadedAppInventory() async throws -> (apps: [[String: Any]], profiles: [Data]) {
-        try await ensurePairingConnection()
-        let apps = try await onDeviceQueue { try self.connection.installedAppPlists() }
-        let profiles = try await onDeviceQueue { try self.connection.provisioningProfiles() }
+    func sideloadedAppInventory(
+        quietly: Bool = false
+    ) async throws -> (apps: [[String: Any]], profiles: [Data]) {
+        try await ensurePairingConnection(quietly: quietly)
+        let apps = try await onDeviceQueue {
+            try self.connection.installedAppPlists()
+        }
+        let profiles = try await onDeviceQueue {
+            try self.connection.provisioningProfiles()
+        }
         log("Apps: \(apps.count) installed, \(profiles.count) provisioning profile(s) on the device.")
         return (apps, profiles)
     }
@@ -5005,7 +5026,7 @@ final class Engine {
     /// Prepares for a refresh: checks iOS and credentials, opens the device link
     /// (which provides the UDID for signing), and signs in.
     @MainActor
-    func prepareRefresh() async throws {
+    func prepareRefresh(quietly: Bool = false) async throws {
         guard osSupported else {
             throw EngineError.message(L("iOS %@ isn't supported — SideInstaller needs iOS %@ or later.",
                                         osVersionText, Engine.minimumTunnelOSText))
@@ -5014,7 +5035,7 @@ final class Engine {
         // the internet.
         if let imported = SigningIdentityStore.shared.selected {
             refreshIdentity = try usableIdentity(imported)
-            try await ensurePairingConnection()
+            try await ensurePairingConnection(quietly: quietly)
             log("Refreshing with your certificate \(imported.info.certificate.name) and the profile “\(imported.info.profile.name)”: no Apple ID sign-in.")
             return
         }
@@ -5022,7 +5043,7 @@ final class Engine {
         guard !normalizedAppleID.isEmpty, !applePassword.isEmpty else {
             throw EngineError.message(L("No Apple ID saved. Add one in Settings › Account."))
         }
-        try await ensurePairingConnection()
+        try await ensurePairingConnection(quietly: quietly)
         try await MobileDataMode.shared.requireInternet(.signIn)
         try await signIn(updatingChecklist: false, purpose: .refresh)
     }
