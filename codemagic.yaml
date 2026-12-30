@@ -1,0 +1,58 @@
+
+workflows:
+  sideinstaller-unsigned-ipa:
+    name: SideInstaller unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      xcode: "27.2"
+      vars:
+        MIN_IOS_SDK: "27.1"
+        REBUILD_RUST: "1"
+
+    cache:
+      cache_paths:
+        - ~/.cargo/registry/index
+        - ~/.cargo/registry/cache
+        - ~/.cargo/git/db
+        - $CM_BUILD_DIR/rust-core/target
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+
+    scripts:
+      - name: Install Rust and XcodeGen
+        script: |
+          set -euo pipefail
+
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+
+          if [ -f "$HOME/.cargo/env" ]; then
+            source "$HOME/.cargo/env"
+          fi
+
+          command -v cargo
+          rustup target add aarch64-apple-ios
+
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build unsigned IPA
+        script: |
+          set -euo pipefail
+          bash scripts/build-ipa.sh
+
+    artifacts:
+      - build/SideInstaller.ipa
