@@ -657,6 +657,11 @@ final class SideloadedAppsManager: ObservableObject {
                 self.engine.log("Refresh all finished: \(refreshed)/\(self.jobs.count) refreshed.")
                 let outcome = RefreshOutcome(jobs: self.jobs)
 
+                // By hand or from a shortcut: all of them are good for a week.
+                if refreshed > 0, refreshed == self.refreshable.count {
+                    await RefreshNotifier.succeeded()
+                }
+
                 if refreshed > 0 {
                     self.isRefreshing = false
 

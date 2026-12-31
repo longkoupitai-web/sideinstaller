@@ -2031,6 +2031,10 @@ let chineseStrings: [String: String] = [
 
     // MARK: - Background refresh
 
+    "Refresh failed": "续签失败",
+    "Apps not refreshed lately": "应用已多日未续签",
+    "No refresh has succeeded for 4 days. Open SideInstaller and refresh before your apps expire.":
+        "已经 4 天没有续签成功。请在应用过期前打开 SideInstaller 续签。",
     "Refreshing apps":
         "正在续签应用",
     "Refreshing app":

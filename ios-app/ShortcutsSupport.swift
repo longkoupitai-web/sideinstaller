@@ -237,23 +237,40 @@ enum Shortcuts {
         action: String,
         bundleIDs: Set<String>?
     ) async throws -> SideloadedAppsManager.RefreshOutcome {
-        try await run(action) {
-            // Keeps the Loopback server answering while in the background.
-            WireGuardServer.shared.backgroundRefreshes += 1
-            defer {
-                WireGuardServer.shared.backgroundRefreshes -= 1
-                WireGuardServer.shared.update()
-            }
+        let outcome: SideloadedAppsManager.RefreshOutcome
+        do {
+            outcome = try await run(action) {
+                // Keeps the Loopback server answering while in the background.
+                WireGuardServer.shared.backgroundRefreshes += 1
+                defer {
+                    WireGuardServer.shared.backgroundRefreshes -= 1
+                    WireGuardServer.shared.update()
+                }
 
-            try await ensureTunnelSilently()
+                try await ensureTunnelSilently()
 
-            return try await answeringSignInSilently {
-                try await SideloadedAppsManager.shared.refreshForShortcut(
-                    bundleIDs,
-                    quietly: true
-                )
+                return try await answeringSignInSilently {
+                    try await SideloadedAppsManager.shared.refreshForShortcut(
+                        bundleIDs,
+                        quietly: true
+                    )
+                }
             }
+        } catch {
+            await RefreshNotifier.failed((error as? ShortcutError)?.message
+                                         ?? error.localizedDescription)
+            throw error
         }
+
+        // Some of them may have failed while others went through.
+        let failures = outcome.jobs.compactMap { job -> String? in
+            guard case .failed(let reason) = job.state else { return nil }
+            return "\(job.name): \(reason)"
+        }
+        if !failures.isEmpty {
+            await RefreshNotifier.failed(failures.joined(separator: "\n"))
+        }
+        return outcome
     }
 
     // MARK: Files

@@ -30,6 +30,7 @@ struct SideInstallerApp: App {
         CrashDiagnostics.shared.start()
         // Drawn now so the first tap already has its sound.
         SoundEffects.prepare()
+        RefreshNotifier.begin()
     }
 
     var body: some Scene {
