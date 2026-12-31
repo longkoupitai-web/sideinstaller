@@ -2031,6 +2031,8 @@ let chineseStrings: [String: String] = [
 
     // MARK: - Background refresh
 
+    "Refresh finished": "续签完成",
+    "Refresh failed": "续签未全部完成",
     "Refreshing apps":
         "正在续签应用",
     "Refreshing app":

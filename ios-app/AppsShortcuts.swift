@@ -126,7 +126,7 @@ struct GetSideloadedAppsIntent: AppIntent, ForegroundContinuableIntent {
     }
 }
 
-struct RefreshAllAppsIntent: AppIntent {
+struct RefreshAllAppsIntent: AppIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Refresh All Apps"
     static let description = IntentDescription(
         "Renews every sideloaded app SideInstaller installed, or has the IPA of, with your Apple ID, so its seven days start over, as Refresh all does. The apps keep their data. Needs an already working device connection.",
@@ -154,7 +154,7 @@ struct RefreshAllAppsIntent: AppIntent {
     }
 }
 
-struct RefreshAppIntent: AppIntent {
+struct RefreshAppIntent: AppIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Refresh App"
     static let description = IntentDescription(
         "Renews one sideloaded app with your Apple ID, so its seven days start over. For an app something else installed, SideInstaller needs its IPA. Needs an already working device connection.",

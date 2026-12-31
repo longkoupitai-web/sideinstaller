@@ -237,23 +237,41 @@ enum Shortcuts {
         action: String,
         bundleIDs: Set<String>?
     ) async throws -> SideloadedAppsManager.RefreshOutcome {
-        try await run(action) {
-            // Keeps the Loopback server answering while in the background.
-            WireGuardServer.shared.backgroundRefreshes += 1
-            defer {
-                WireGuardServer.shared.backgroundRefreshes -= 1
-                WireGuardServer.shared.update()
-            }
+        let outcome: SideloadedAppsManager.RefreshOutcome
+        do {
+            outcome = try await run(action) {
+                // Keeps the Loopback server answering while in the background.
+                WireGuardServer.shared.backgroundRefreshes += 1
+                defer {
+                    WireGuardServer.shared.backgroundRefreshes -= 1
+                    WireGuardServer.shared.update()
+                }
 
-            try await ensureTunnelSilently()
+                try await ensureTunnelSilently()
 
-            return try await answeringSignInSilently {
-                try await SideloadedAppsManager.shared.refreshForShortcut(
-                    bundleIDs,
-                    quietly: true
-                )
+                return try await answeringSignInSilently {
+                    try await SideloadedAppsManager.shared.refreshForShortcut(
+                        bundleIDs,
+                        quietly: true
+                    )
+                }
             }
+        } catch {
+            if !Task.isCancelled {
+                await RefreshResultActivity.show(
+                    success: false,
+                    detail: (error as? ShortcutError).map { "\($0.message)" }
+                        ?? error.localizedDescription)
+            }
+            throw error
         }
+
+        if !Task.isCancelled {
+            await RefreshResultActivity.show(
+                success: outcome.refreshed == outcome.jobs.count && outcome.refreshed > 0,
+                detail: L("Refreshed %d of %d apps.", outcome.refreshed, outcome.jobs.count))
+        }
+        return outcome
     }
 
     // MARK: Files
