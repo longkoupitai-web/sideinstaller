@@ -25,6 +25,26 @@ enum RefreshResultActivity {
         do {
             let activity = try Activity.request(attributes: InstallActivityAttributes(),
                                                 content: content)
+            announce(activity, content, title: title, detail: detail)
+        } catch {
+            Engine.shared.log("Refresh Live Activity: not started — \(error.localizedDescription)")
+        }
+    }
+    /// Alerts once the action has returned. While it runs, the shortcut's own
+    /// activity has the Dynamic Island and ours is only the small mark beside
+    /// it, so this doesn't hold up the action.
+    private static func announce(_ activity: Activity<InstallActivityAttributes>,
+                                 _ content: ActivityContent<InstallActivityAttributes.ContentState>,
+                                 title: String, detail: String) {
+        let application = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = application.beginBackgroundTask(withName: "Refresh result") {
+            application.endBackgroundTask(id)
+            id = .invalid
+        }
+        Task { @MainActor in
+            // Time for the shortcut's activity to leave.
+            try? await Task.sleep(for: .seconds(4))
             // An alerting update is what opens the Dynamic Island.
             await activity.update(content, alertConfiguration: AlertConfiguration(
                 title: "\(title)", body: "\(detail)", sound: .default))
@@ -32,8 +52,10 @@ enum RefreshResultActivity {
             try? await Task.sleep(for: .seconds(6))
             // The Lock Screen keeps the card a while longer.
             await activity.end(content, dismissalPolicy: .after(.now + 15 * 60))
-        } catch {
-            Engine.shared.log("Refresh Live Activity: not started — \(error.localizedDescription)")
+            if id != .invalid {
+                application.endBackgroundTask(id)
+                id = .invalid
+            }
         }
     }
 }
