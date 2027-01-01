@@ -138,19 +138,27 @@ struct RefreshAllAppsIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let outcome: SideloadedAppsManager.RefreshOutcome
+        // A failure is returned, not thrown, so the shortcut goes on to its
+        // later steps. `refreshSilently` has already posted the notification.
+        do {
+            let outcome: SideloadedAppsManager.RefreshOutcome
 
-        if #available(iOS 27.0, *) {
-            outcome = try await performLongRunningRefresh()
-        } else {
-            outcome = try await Shortcuts.refreshSilently(
-                action: "Refresh All Apps",
-                bundleIDs: nil
-            )
+            if #available(iOS 27.0, *) {
+                outcome = try await performLongRunningRefresh()
+            } else {
+                outcome = try await Shortcuts.refreshSilently(
+                    action: "Refresh All Apps",
+                    bundleIDs: nil
+                )
+            }
+
+            let report = try Shortcuts.report(outcome)
+            return .result(value: report, dialog: Shortcuts.dialog(report))
+        } catch {
+            if Task.isCancelled { throw error }
+            let message = (error as? ShortcutError)?.message ?? error.localizedDescription
+            return .result(value: message, dialog: Shortcuts.dialog(message))
         }
-
-        let report = try Shortcuts.report(outcome)
-        return .result(value: report, dialog: Shortcuts.dialog(report))
     }
 }
 
@@ -173,20 +181,28 @@ struct RefreshAppIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let bundleID = app.id
-        let outcome: SideloadedAppsManager.RefreshOutcome
+        // A failure is returned, not thrown, so the shortcut goes on to its
+        // later steps. `refreshSilently` has already posted the notification.
+        do {
+            let bundleID = app.id
+            let outcome: SideloadedAppsManager.RefreshOutcome
 
-        if #available(iOS 27.0, *) {
-            outcome = try await performLongRunningRefresh(bundleID: bundleID)
-        } else {
-            outcome = try await Shortcuts.refreshSilently(
-                action: "Refresh App",
-                bundleIDs: [bundleID]
-            )
+            if #available(iOS 27.0, *) {
+                outcome = try await performLongRunningRefresh(bundleID: bundleID)
+            } else {
+                outcome = try await Shortcuts.refreshSilently(
+                    action: "Refresh App",
+                    bundleIDs: [bundleID]
+                )
+            }
+
+            let report = try Shortcuts.report(outcome)
+            return .result(value: report, dialog: Shortcuts.dialog(report))
+        } catch {
+            if Task.isCancelled { throw error }
+            let message = (error as? ShortcutError)?.message ?? error.localizedDescription
+            return .result(value: message, dialog: Shortcuts.dialog(message))
         }
-
-        let report = try Shortcuts.report(outcome)
-        return .result(value: report, dialog: Shortcuts.dialog(report))
     }
 }
 
