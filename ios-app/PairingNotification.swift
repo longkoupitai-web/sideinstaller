@@ -66,7 +66,7 @@ final class PairingNotification: PairingCodeSurface {
         pairing = true
         Task {
             _ = try? await UNUserNotificationCenter.current()
-                .requestAuthorization(options: [.alert, .sound])
+                .requestAuthorization(options: [.alert, .sound, .badge])
             await Self.readPermission()
         }
     }
