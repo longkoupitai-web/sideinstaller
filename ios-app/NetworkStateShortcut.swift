@@ -9,7 +9,7 @@ import Network
 struct CheckNetworkStateIntent: AppIntent {
     static let title: LocalizedStringResource = "检查网络状态"
     static let description = IntentDescription(
-        "返回：直连、蜂窝开（无线局域网开关开着）、蜂窝关（开关关着）或无网络。")
+        "返回：直连、蜂窝-WiFi（无线局域网开关开着）、蜂窝（开关关着）或无网络。")
 
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { .background }
@@ -22,7 +22,7 @@ struct CheckNetworkStateIntent: AppIntent {
             // On Wi-Fi, or a hotspot that's already serving someone.
             state = "直连"
         } else if await Self.cellularUsable() {
-            state = Self.wifiSwitchSeemsOn() ? "蜂窝开" : "蜂窝关"
+            state = Self.wifiSwitchSeemsOn() ? "蜂窝-WiFi" : "蜂窝"
         } else {
             state = "无网络"
             await RefreshNotifier.failed("没有 Wi-Fi，也没有蜂窝数据，本次未续签。")
