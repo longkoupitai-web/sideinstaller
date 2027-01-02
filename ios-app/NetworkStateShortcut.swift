@@ -17,18 +17,21 @@ struct CheckNetworkStateIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let links = NetworkStatus.links()
-        let state: String
-        if links.wifi || DirectLockdownTransport.isAvailable {
-            // On Wi-Fi, or a hotspot that's already serving someone.
-            state = "直连"
-        } else if await Self.cellularUsable() {
-            state = Self.wifiSwitchSeemsOn() ? "蜂窝开" : "蜂窝关"
-        } else {
-            state = "无网络"
+        let state = await Self.current(links)
+        if state == "无网络" {
             await RefreshNotifier.failed("没有 Wi-Fi，也没有蜂窝数据，本次未续签。")
         }
         Engine.shared.log("Network state for shortcut: \(state) (\(links.summary))")
         return .result(value: state)
+    }
+
+    /// The answer alone, with no notification.
+    @MainActor
+    static func current(_ links: NetworkStatus.Links) async -> String {
+        // On Wi-Fi, or a hotspot that's up.
+        if links.wifi || DirectLockdownTransport.isAvailable { return "直连" }
+        if await cellularUsable() { return wifiSwitchSeemsOn() ? "蜂窝开" : "蜂窝关" }
+        return "无网络"
     }
 
     /// Whether apps can send over mobile data now. The interface list can't
