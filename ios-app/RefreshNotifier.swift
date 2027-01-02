@@ -10,7 +10,7 @@ enum RefreshNotifier {
     private static let failedID = "refresh.failed"
     private static let overdueID = "refresh.overdue"
     /// A free Apple ID's signature lasts 7 days, which leaves 3 to act.
-    private static let overdueAfter: TimeInterval = 4 * 24 * 60 * 60
+    private static let overdueAfter: TimeInterval = 2 * 60
 
     private static var observer: NSObjectProtocol?
 
